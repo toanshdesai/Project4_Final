@@ -90,3 +90,12 @@ A timeline of what was added and what got done on each day. Compiled by Claude f
 - Tested every mode end to end by script, plus about 15,000 random inputs. No crashes.
 - An AI QA reviewer found six problems. Fixed all six: a career money exploit, a two-player leak, a free radar, a wrong A* panel without the GPS, result lines that did not add up with a cooler, and overstated wording.
 - Updated the README for the new modes.
+- Checked the presentation slide by slide and fixed title boxes and a wrapped line.
+- Played the game and found three problems: small text looked bold and squashed, I could not see how temperature became sales, and every day felt like click and Enter.
+- Measured it: one seven-day route is the best plan in 79 of 248 weeks, and a forecast miss costs about $13 on a $216 day. The game was filling in the load for me.
+- Made small text regular weight.
+- Added `sales_chart.py`: a chart of temperature against sales for the picked spot, with the forecast, its usual miss and my load on it. The panel now shows a range for each spot and the load starts at zero.
+- The rival's ratings now show in every mode once both trucks set off. After the day a box shows how far the day was from what its network expected (today's profit plus what it expects next, against its morning estimate).
+- Did not change the rules in `icecream.py`, so the rival results still stand. Re-ran the scripted play-through and random-input test: no crashes.
+- Still could not tell where A*, ML and RL were in the game. Turned the AI Lab overlays on by default, added a tag to each one naming its project, a tag over the blue truck ("RL agent"), and "A* route" on each spot's drive cost.
+- Had two AI reviewers look at the concept and the execution.

@@ -28,10 +28,14 @@ _fonts = {}
 
 
 def font(name="small"):
-    """Fonts by role: huge 40, big 22, mid 15, small 13, tiny 11 (all bold Menlo)."""
+    """Fonts by role: huge 40, big 22, mid 15, small 13, tiny 11 (Menlo).
+
+    Only the two headline sizes are bold. Bold at 15 px and below, drawn
+    without smoothing, fills in the gaps inside letters and they run together.
+    """
     if not _fonts:
         for key, size in (("huge", 40), ("big", 22), ("mid", 15), ("small", 13), ("tiny", 11)):
-            _fonts[key] = pygame.font.SysFont("menlo", size, bold=True)
+            _fonts[key] = pygame.font.SysFont("menlo", size, bold=size >= 22)
     return _fonts[name]
 
 
@@ -86,6 +90,20 @@ def bar(screen, rect, share, colour, back=INK):
     inner = rect.inflate(-4, -4)
     pygame.draw.rect(screen, colour, (inner.x, inner.y, round(inner.w * max(0.0, min(1.0, share))), inner.h))
     return rect
+
+
+CONCEPTS = {"astar": ("A* · PROJECT 1", YELLOW), "ml": ("ML · PROJECT 2", PINK), "rl": ("RL · PROJECT 3", BLUE)}
+
+
+def sticker(screen, rect, concept):
+    """A small tag on the bottom edge of a box saying which course idea it shows: "astar", "ml" or "rl"."""
+    label, colour = CONCEPTS[concept]
+    rect = pygame.Rect(rect)
+    tag = pygame.Rect(rect.x + 10, rect.bottom - 9, font("tiny").size(label)[0] + 14, 18)
+    pygame.draw.rect(screen, INK, tag)
+    pygame.draw.rect(screen, colour, tag.inflate(-4, -4))
+    write(screen, label, tag.center, "tiny", INK, centre=True)
+    return tag
 
 
 def money(amount):

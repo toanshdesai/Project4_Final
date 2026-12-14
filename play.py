@@ -7,8 +7,10 @@ This file plays ONE week: the trucks, the map and the panel. Everything around
 a week (title screen, career, shop, overlays) is in app.py.
 
 Each morning: pick a spot (click it in the list or on the minimap, or press
-1-5), set how many scoops to load (left/right arrows = 10, up/down = 50), and
-press Enter. A* drives the truck there, then you see how the day went.
+1-5). A chart shows how today's high turns into sales there. Decide how many
+scoops to load (click the chart at the height you want, or left/right
+arrows = 10, up/down = 50) and press Enter. A* drives the truck there, then
+you see how the day went. The game never fills in the load for you.
 
 While it drives, the truck stays in the middle of the view and the town
 scrolls past it. When you pick a spot, the view slides over to show it, and
@@ -39,6 +41,7 @@ from rival import MODEL_DIR, load_rival, observe, decode
 from uikit import (ART, ASSETS, SCALE, VIEW_W, VIEW_H, PANEL_W, WINDOW, INK, PINK, MINT, CREAM, PANEL, BOX, DIM,
                    YELLOW, RED, ORANGE, BLUE, money)
 import uikit
+import sales_chart
 
 TILE = ART["tile"] * SCALE              # screen pixels per map tile (64)
 MINI = 5                                # minimap pixels per map tile
@@ -121,6 +124,7 @@ class Game:
         self.rival_path = [town.RIVAL_DEPOT]
         self.rival_facing = "down"
         self._paper_routes = {}        # routes without the GPS upgrade, worked out once per day
+        self.chart = None              # the sales chart's axes, set when it is drawn, so a click can be read
 
     # ---- who is choosing, and what their truck can do ----
     @property
@@ -168,10 +172,16 @@ class Game:
     # ---- the player's actions ----
     def choose(self, spot):
         if self.planning():
-            # Start from what the forecast says you'd sell; the player adjusts from there.
-            guess = round(self.week.expected(spot, self.forecast_for()[0]) / 10) * 10
-            self.picks[self.turn] = [spot, min(self.capacity(), guess)]
+            # The load is the player's bet, so it is never filled in for them.
+            # Switching spots keeps whatever they had already loaded.
+            self.picks[self.turn] = [spot, min(self.capacity(), self.picks[self.turn][1])]
             self.events.append(("choose", spot))
+
+    def bet_on(self, temp):
+        """Load what the picked spot would sell if today's high were `temp`."""
+        if self.planning() and self.spot:
+            wanted = round(self.week.expected(self.spot, temp) / 10) * 10
+            self.change_scoops(wanted - self.scoops)
 
     def change_scoops(self, amount):
         if self.planning() and self.spot:
@@ -183,6 +193,9 @@ class Game:
 
     def go(self):
         """Enter: set off, or move on to the next day."""
+        if self.planning() and self.spot and self.scoops <= 0:
+            self.events.append(("empty", None))                 # an empty truck sells nothing: load first
+            return
         if self.phase == "plan" and self.spot:
             if self.two_player:
                 self.phase = "pass"                             # the app shows a "pass the laptop" screen
@@ -465,6 +478,7 @@ class View:
 
         y = 150
         go = pygame.Rect(x, VIEW_H - 62, w, 46)
+        miss = sales_chart.usual_miss(game.mods["forecast"] if game.turn == "you" else "model")
         if before_result:
             text("WHERE TO SELL TODAY", y, "small", DIM)
             for i, spot in enumerate(SPOT_NAMES):
@@ -478,8 +492,9 @@ class View:
                     reason, colour = f"truck here yesterday: -{REPEAT_DROP:.0%}", ORANGE
                 self.write(screen, f"{i + 1} {spot}", (row.x + 24, row.y + 6), "mid", CREAM)
                 self.write(screen, reason, (row.x + 24, row.y + 24), "tiny", colour)
-                self.write(screen, f"~{week.expected(spot, forecast[0]):.0f} scoops", (row.right - 10, row.y + 6), "small", CREAM, right=True)
-                self.write(screen, f"drive ${game.drive_dollars(spot)}", (row.right - 10, row.y + 24), "tiny", DIM, right=True)
+                self.write(screen, sales_chart.range_text(week, spot, forecast[0], miss) + " scoops", (row.right - 10, row.y + 6), "small", CREAM, right=True)
+                how = "A* route" if game.turn == "rival" or game.mods["gps"] else "paper map"
+                self.write(screen, f"{how} ${game.drive_dollars(spot)}", (row.right - 10, row.y + 24), "tiny", DIM, right=True)
 
             y = 408
             if game.spot:
@@ -492,17 +507,20 @@ class View:
                 self.write(screen, str(game.scoops), (x + w // 2, y + 41), "big", CREAM, centre=True)
                 text(f"costs ${game.scoops * COST:.0f}  sells ${PRICE:.0f} each  holds {game.capacity()}", y + 66, "tiny", DIM)
                 game.buttons["go"] = go
-                driving = game.phase == "drive"
-                self.box(screen, go, BOX if driving else accent)
-                label = "driving..." if driving else "LOCK IT IN  (Enter)" if two else "DRIVE THERE  (Enter)"
-                self.write(screen, label, go.center, "mid", DIM if driving else INK, centre=True)
+                off = game.phase == "drive" or game.scoops <= 0
+                self.box(screen, go, BOX if off else accent)
+                label = ("driving..." if game.phase == "drive" else "LOAD SOME SCOOPS FIRST" if off
+                         else "LOCK IT IN  (Enter)" if two else "DRIVE THERE  (Enter)")
+                self.write(screen, label, go.center, "mid", DIM if off else INK, centre=True)
             else:
                 text("Pick a spot: click it here or on", y, "small", CREAM)
                 text("the minimap, or press 1-5.", y + 18, "small", CREAM)
-                text("Hotter days sell more ice cream.", y + 44, "small", DIM)
+                text("The numbers are what each spot", y + 44, "small", DIM)
+                text("would buy if the forecast is off", y + 62, "small", DIM)
+                text("by its usual miss, either way.", y + 80, "small", DIM)
                 if game.has_rival:
-                    text("The other truck picks in secret.", y + 62, "small", BLUE)
-                    text("Same spot = you split the crowd.", y + 80, "small", BLUE)
+                    text("Same spot as the other truck =", y + 106, "small", BLUE)
+                    text("you split the crowd.", y + 124, "small", BLUE)
 
         elif game.phase == "result":
             r = game.result
@@ -510,7 +528,7 @@ class View:
             text(f"AT {r['spot'].upper()}", y, "small", DIM)
             text(f"Real high {r['actual_high']:.0f}°", y + 22, "mid")
             text(f"forecast said {game.day_forecast:.0f}° ({miss:+.0f}°)", y + 44, "small", DIM)
-            text(f"{r['demand']} people came to {'the pink' if two else 'your'} truck", y + 72, "small")
+            text(f"{r['demand']} scoops wanted at {'the pink' if two else 'your'} truck", y + 72, "small")
             text(f"{'P1' if two else 'you'} loaded {r['loaded']} and sold {r['sold']}", y + 92, "small")
             lines = [(f"sales   {r['sold']} x ${PRICE:.0f}", f"+${r['sold'] * PRICE:.0f}", MINT),
                      (f"scoops  {r['loaded']} x ${COST:.0f}", f"-${r['loaded'] * COST:.0f}", CREAM),
@@ -574,6 +592,17 @@ class View:
         self.draw_town(screen, game)
         self.draw_minimap(screen, game, time_ms)
         self.draw_panel(screen, game)
+        self.draw_sales_chart(screen, game)
+
+    def draw_sales_chart(self, screen, game):
+        """Bottom right of the town view: how the day's high turns into sales at the picked spot."""
+        rect = pygame.Rect(VIEW_W - sales_chart.SIZE[0] - 12, VIEW_H - sales_chart.SIZE[1] - 40, *sales_chart.SIZE)
+        if game.phase in ("plan", "plan2", "drive") and game.spot:
+            plot = sales_chart.draw_plan(screen, rect, game)
+            if game.planning():
+                game.buttons["chart"] = plot.rect
+        elif game.phase == "result":
+            sales_chart.draw_result(screen, rect, game)
 
 
 def click(game, pos):
@@ -583,6 +612,8 @@ def click(game, pos):
                 game.choose(name[5:])
             elif name in SPOT_NAMES:
                 game.choose(name)
+            elif name == "chart":
+                game.change_scoops(sales_chart.clicked_load(game, pos) - game.scoops)
             elif name == "minus":
                 game.change_scoops(-10)
             elif name == "plus":

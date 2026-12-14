@@ -370,7 +370,7 @@ def draw_report_card(screen, rect, monday, current_source, seed, compare_to=None
     y = rect.y + 10
     write(screen, "FORECAST", (name_x, y), "tiny", DIM)
     write(screen, "AVG MISS THIS WEEK", (bar_x, y), "tiny", DIM)
-    write(screen, "PLANNER EARNS", (rect.right - 12, y), "tiny", DIM, right=True)
+    write(screen, "PLANNER EARNS (THIS WEEK'S LUCK)", (rect.right - 12, y), "tiny", DIM, right=True)
     y += 18
     for source in SOURCES:
         row = pygame.Rect(rect.x + 8, y, rect.w - 16, 28)

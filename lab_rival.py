@@ -275,6 +275,12 @@ def prediction_check(opponent, week, result_rival):
       actual_today            what the rival really made today
       expected_from_tomorrow  what the network expects NOW for the days still left
                               (None on Sunday or without a network)
+      target                  today's real profit plus what it now expects from the days left,
+                              later days counted at gamma. This is the Bellman target the
+                              network was trained toward (None without a network)
+      surprise                target minus expected_rest_of_week: how much better (+) or worse (-)
+                              the day went than the network thought. In training this gap is the
+                              error the network learns from (None without a network)
       last_day                True if today was Sunday. Only then is the morning's
                               estimate about today alone, so only then may the two
                               numbers be compared directly.
@@ -284,19 +290,22 @@ def prediction_check(opponent, week, result_rival):
     expected = opponent.last_expected if opponent.kind == "network" else None
     last_day = week.is_over()
     answer = {"expected_rest_of_week": expected, "actual_today": actual, "expected_from_tomorrow": None,
-              "last_day": last_day}
+              "last_day": last_day, "target": None, "surprise": None}
 
     if expected is None:
         answer["sentence"] = f"The rival made {dollars(actual)} today."
     elif last_day:
-        answer["sentence"] = (f"Sunday is the last day, so the network's estimate was for today alone: "
+        answer["target"], answer["surprise"] = actual, actual - expected
+        answer["sentence"] = (f"Sunday is the last day, so its estimate was for today alone: "
                               f"it expected {dollars(expected)} and made {dollars(actual)}.")
     else:
         still_to_come = float(opponent.q_values(week).max()) * 100
         answer["expected_from_tomorrow"] = still_to_come
-        answer["sentence"] = (f"This morning the network expected {dollars(expected)} from today to Sunday. "
-                              f"Today brought in {dollars(actual)}, and it now expects {dollars(still_to_come)} "
-                              f"from the days left.")
+        target = actual + opponent.gamma * still_to_come
+        answer["target"], answer["surprise"] = target, target - expected
+        answer["sentence"] = (f"It expected {dollars(expected)} from today to Sunday. It made {dollars(actual)} today "
+                              f"and now expects {dollars(still_to_come)} more (counted at {opponent.gamma:.0%}): "
+                              f"{dollars(target)} in all.")
     return answer
 
 
@@ -349,6 +358,32 @@ def draw_thoughts(screen, rect, thoughts_list, chosen=None, title=None):
             pygame.draw.rect(screen, YELLOW, (left - 3, y - 2, width + 6, row_h), 2)
 
     write_wrapped(screen, explain(thoughts_list, chosen), (left, rect.y + 26 + 5 * row_h), "tiny", CREAM, width, line_gap=1)
+    return rect
+
+
+def draw_check(screen, rect, check, result, name="The rival"):
+    """After the day, under the ratings: did the rival meet you, and was its network right?
+
+    `check` comes from prediction_check() and `result` is the player's day (week.play's answer).
+    """
+    rect = box(screen, rect)
+    left, width = rect.x + 8, rect.w - 16
+    write(screen, "WAS IT RIGHT?", (left, rect.y + 7), "tiny", MINT)
+    their_spot = IN_A_SENTENCE.get(result["rival"]["spot"], result["rival"]["spot"])
+    if result["shared"]:
+        write(screen, f"{name} picked your spot. You split it.", (left, rect.y + 22), "tiny", BLUE)
+    else:
+        write(screen, f"{name} went to {their_spot}, not your spot.", (left, rect.y + 22), "tiny", BLUE)
+    surprise = check.get("surprise")
+    if surprise is None:
+        verdict, colour = "No network here, so nothing to check.", DIM
+    elif abs(surprise) < CLOSE_CALL:
+        verdict, colour = "The day went about as its network expected.", CREAM
+    else:
+        verdict = f"{dollars(abs(surprise))} {'better' if surprise > 0 else 'worse'} than its network expected."
+        colour = MINT if surprise > 0 else RED
+    write(screen, verdict, (left, rect.y + 37), "tiny", colour)
+    write_wrapped(screen, check["sentence"], (left, rect.y + 54), "tiny", CREAM, width, line_gap=1)
     return rect
 
 

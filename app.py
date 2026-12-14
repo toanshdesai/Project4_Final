@@ -52,11 +52,12 @@ class App:
         self.career = None
         self.page = None            # the screen showing instead of the game (title, shop, ...), if any
         self.pause = None           # the pause menu, when it is open
-        self.lab = False            # are the AI Lab overlays on?
+        self.lab = True             # are the AI Lab overlays on? They start on: press L to hide them
         self.toasts = []
         self.search = None          # the A* animation for the spot just picked
         self.search_results = None
         self.thoughts = None        # what the rival's network thinks this morning
+        self.check = None           # after the day: what the network expected against what it made
         self.curve = False          # is the learning-curve overlay showing?
         self.week_note = ""         # one sentence about what the forecast was worth, for the week-end screen
         self.seen = None            # (day number, phase) last frame, to notice a new morning
@@ -72,7 +73,8 @@ class App:
 
     def start_week(self, mode, monday=None, opponent=None, mods=None, two_player=False, seed=None):
         self.mode, self.page, self.pause, self.search, self.thoughts, self.seen = mode, None, None, None, None, None
-        self.lab = mode == "lab"
+        if mode == "lab":
+            self.lab = True             # otherwise it stays how the player last left it
         self.curve = False
         self.effects.clear()
         seed = random.randrange(1_000_000) if seed is None else seed
@@ -204,6 +206,8 @@ class App:
         if kind == "choose":
             self.sounds.play("select")
             self.start_search(data)
+        elif kind == "empty":
+            self.sounds.play("error")
         elif kind == "scoops":
             self.sounds.play("scoop_up" if data > 0 else "scoop_down")
         elif kind == "pass":
@@ -214,6 +218,8 @@ class App:
             self.search = None
         elif kind == "day":
             self.sounds.play("arrive")
+            if game.opponent and data.get("rival"):
+                self.check = lab_rival.prediction_check(game.opponent, game.week, data["rival"])
             truck = self.view.to_screen(*game.truck_position())
             juice.day_feedback(data, truck, self.effects, self.sounds)
             if self.mode == "career":
@@ -222,6 +228,7 @@ class App:
                     self.toasts.append(screens_career.Toast(event["title"], event["text"], colour))
                     self.sounds.play("achievement" if event["kind"] == "achievement" else "coin")
         elif kind == "week":
+            self.effects.clear()        # Sunday's popups would sit on top of the week's report
             self.sounds.play("win" if game.week.profit >= game.week.rival_profit else "lose")
             if self.mode == "career":
                 summary = self.career.finish_week(game.week.profit, game.week.rival_profit)
@@ -247,6 +254,7 @@ class App:
         """Once per day, before the player chooses: read the rival's mind for the radar and the lab."""
         game = self.game
         self.thoughts = lab_rival.thoughts(game.opponent, game.week) if game.opponent else None
+        self.check = None
 
     def on_pause_action(self, action):
         self.sounds.play("select")
@@ -372,7 +380,29 @@ class App:
         # Rival radar: bought in career mode, always on in the lab. Shown before you choose.
         radar_on = (game.mods.get("radar") or self.lab) and self.thoughts and planning and game.turn == "you"
         if radar_on and not self.lab:
-            lab_rival.draw_radar(screen, pygame.Rect(right.x, right.y, right.w, 96), self.thoughts)
+            uikit.sticker(screen, lab_rival.draw_radar(screen, pygame.Rect(right.x, right.y, right.w, 96), self.thoughts), "rl")
+
+        # A name tag over the blue truck, so it is clear who is driving it.
+        if game.opponent is not None:
+            kind = getattr(game.opponent, "kind", "network")
+            label = {"network": "RL agent", "planner": "planner, no learning", "random": "random, no learning"}.get(kind, "rival")
+            x, y = view.to_screen(*game.rival_position())
+            w = uikit.font("tiny").size(label)[0] + 12
+            tag = pygame.Rect(x - w // 2, y - 62, w, 18)
+            pygame.draw.rect(screen, INK, tag)
+            pygame.draw.rect(screen, BLUE, tag.inflate(-4, -4))
+            uikit.write(screen, label, tag.center, "tiny", INK, centre=True)
+
+        # Reinforcement learning, in every mode: once you have both set off, the rival's
+        # ratings for the five spots are on screen, with the one it took outlined. After
+        # the day, what it expected is set beside what it really made.
+        if game.opponent and game.phase in ("drive", "result") and self.thoughts is not None:
+            chosen = game.rival_move[0] if game.rival_move else None
+            lab_rival.draw_thoughts(screen, left, self.thoughts, chosen)
+            if game.phase == "result" and self.check:
+                lab_rival.draw_check(screen, pygame.Rect(left.x, left.bottom + 6, left.w, 114), self.check,
+                                     game.result, game.rival_name)
+            uikit.sticker(screen, left, "rl")
 
         if self.lab:
             # A*: the search flooding out from the depot, then the route.
@@ -380,16 +410,18 @@ class App:
                 self.search.draw(screen, view.to_screen, play.TILE)
                 self.search.draw_minimap(screen, view.mini_origin, play.MINI)
                 lab_astar.draw_stats(screen, left, self.search_results, highlight=self.search_method)
+                uikit.sticker(screen, left, "astar")
+                view.draw_sales_chart(screen, game)        # again, so the search colours stay underneath it
             # Machine learning: the forecast and its usual error, against what happened.
             if planning or game.phase == "drive":
                 lab_forecast.draw_forecast_chart(screen, right, week, source, played)
-            # Reinforcement learning: what the rival's network thought this morning.
-            if game.opponent and game.phase == "result":
-                chosen = game.rival_move[0] if game.rival_move else None
-                lab_rival.draw_thoughts(screen, left, self.thoughts, chosen)
-            elif planning and game.opponent and not (self.search is not None and game.spot) \
+                if source == "model":
+                    uikit.sticker(screen, right, "ml")
+            # Reinforcement learning, before you choose: what the rival's network thinks this morning.
+            if planning and game.opponent and not (self.search is not None and game.spot) \
                     and (self.mode != "career" or game.mods.get("radar")):
                 lab_rival.draw_thoughts(screen, left, self.thoughts)      # says so if this rival has no network to read
+                uikit.sticker(screen, left, "rl")
             if game.phase == "done":
                 card = pygame.Rect(0, 0, 560, 220)
                 card.center = (VIEW_W // 2, 200)
