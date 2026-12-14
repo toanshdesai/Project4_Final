@@ -11,7 +11,7 @@ const fs = require("fs");
 const MAP = [...fs.readFileSync("town.py", "utf8").match(/MAP = \[([\s\S]*?)\]/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 const ROWS = MAP.length, COLS = MAP[0].length, T = 16;
 const MX = 8, MY = 5;                       // tiles of extra land around the map, so the truck can always be centred
-const PLACE = { U: "Duke campus", D: "Downtown", B: "The ballpark", E: "Eno River", S: "Southpoint Mall", H: "Depot" };
+const PLACE = { U: "Duke campus", D: "Downtown", B: "The ballpark", E: "Eno River", S: "Southpoint Mall", H: "Depot", R: "Rival depot" };
 const where = {};
 MAP.forEach((row, r) => [...row].forEach((ch, c) => { if (PLACE[ch]) where[ch] = [r, c]; }));
 
@@ -33,8 +33,8 @@ const WATER = P.hueRamp(5, { hue: 204, sat: 0.56, light: [0.44, 0.74], shift: 26
 const SAND = [228, 208, 152], SAND_DARK = [204, 180, 124];
 const STREET = [174, 176, 190], STREET_EDGE = [124, 126, 146], DASH = [240, 240, 244];
 const HIGHWAY = [100, 104, 124], HIGHWAY_EDGE = [68, 70, 90], YELLOW = [246, 204, 84];
-const PINK = [244, 132, 160], MINT = [126, 214, 184], CREAM = [252, 244, 226];
-const SPOT_COLOUR = { U: [72, 100, 200], D: [226, 130, 60], B: [206, 66, 78], E: [40, 160, 150], S: [160, 100, 190], H: [244, 132, 160] };
+const BLUE = [72, 130, 220], PINK = [244, 132, 160], MINT = [126, 214, 184], CREAM = [252, 244, 226];
+const SPOT_COLOUR = { U: [72, 100, 200], D: [226, 130, 60], B: [206, 66, 78], E: [40, 160, 150], S: [160, 100, 190], H: [244, 132, 160], R: [72, 130, 220] };
 
 const mixCol = (a, b, t) => P.mix(typeof a === "number" ? P.unpack(a) : a, typeof b === "number" ? P.unpack(b) : b, t);
 const shade = (b, x, y, amount = 0.28) => { const c = b.get(x, y); if (c >>> 24) b.pset(x, y, mixCol(c, [30, 34, 66], amount)); };
@@ -156,9 +156,9 @@ const windowGrid = (w, wallH, cols, rows, ww = 2, wh = 2) => {
   return out;
 };
 
-function drawCone(b, x, y) {                                // a small ice cream cone sign, tip at (x, y)
+function drawCone(b, x, y, tint = PINK) {                                // a small ice cream cone sign, tip at (x, y)
   for (let k = 0; k < 5; k++) b.rect(x - Math.floor(k / 2) - (k > 2 ? 1 : 0), y - k, x + Math.floor(k / 2) + 1 + (k > 2 ? 1 : 0), y - k + 1, k % 2 ? [226, 170, 96] : [204, 144, 76]);
-  for (let dy = -4; dy <= 0; dy++) for (let dx = -3; dx <= 3; dx++) if (dx * dx + (dy + 1.5) * (dy + 1.5) * 1.6 <= 9.5) b.pset(x + dx, y - 5 + dy, dy < -2 && dx < 1 ? [255, 190, 206] : PINK);
+  for (let dy = -4; dy <= 0; dy++) for (let dx = -3; dx <= 3; dx++) if (dx * dx + (dy + 1.5) * (dy + 1.5) * 1.6 <= 9.5) b.pset(x + dx, y - 5 + dy, dy < -2 && dx < 1 ? mixCol(tint, [255, 255, 255], 0.45) : tint);
   b.pset(x, y - 10, [206, 66, 78]);
 }
 
@@ -226,6 +226,15 @@ const HOUSE_ROOFS = [[196, 92, 78], [120, 132, 164], [150, 106, 84], [88, 150, 1
     drawCone(b, px(c) + 36, base - 20);
   } });
 }
+{ // The rival's depot: the same garage in blue, east of its stop
+  const [r, c] = where.R; block(r, c + 1); block(r, c + 2); block(r - 1, c + 1); block(r - 1, c + 2);
+  const base = py(r) + 14;
+  things.push({ y: base, draw: (b) => {
+    drawBuilding(b, { x: px(c) + 19, base, w: 26, wallH: 11, roofH: 8, wall: CREAM, roof: [96, 120, 190], windows: [[17, 4, 5, 4]], door: [3, 8, 11], doorCol: [150, 156, 176], awning: [1, 24, 0, BLUE] });
+    for (let k = 0; k < 3; k++) b.rect(px(c) + 22, base - 7 + k * 2, px(c) + 33, base - 6 + k * 2, [120, 126, 150]);
+    drawCone(b, px(c) + 36, base - 20, BLUE);
+  } });
+}
 { // Eno River: a sandy bank, a dock, two umbrellas and a canoe
   const [r, c] = where.E; block(r, c - 1); block(r, c + 1); block(r + 1, c - 1); block(r + 1, c + 1);
   const cx = px(c) + 8, cy = py(r) + 8;
@@ -280,35 +289,35 @@ things.sort((a, b) => a.y - b.y).forEach((t) => t.draw(world));
 
 // ---------------------------------------------------------------- the truck
 // Adds room above a sprite and stands an ice cream cone on its roof.
-function withCone(sprite, x, roofY) {
+function withCone(sprite, x, roofY, tint) {
   const out = new P.Buf(sprite.w, sprite.h + 9);
   out.sprite(sprite, 0, 9);
-  drawCone(out, x, 9 + roofY);
+  drawCone(out, x, 9 + roofY, tint);
   for (let y = 0; y < 9 + roofY; y++) for (let k = 0; k < out.w; k++) {      // dark rim around the cone
     if (out.get(k, y) >>> 24) continue;
     if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const c = out.get(k + dx, y + dy); return (c >>> 24) && c !== P.col(INK); })) out.pset(k, y, INK);
   }
   return out;
 }
-function truckSide() {
+function truckSide(tint) {
   const b = new P.Buf(24, 17), body = CREAM, dark = [222, 210, 196];
   b.rect(1, 5, 23, 13, body); b.rect(18, 6, 23, 13, body); b.rect(1, 12, 23, 13, dark);
-  b.rect(1, 10, 23, 12, PINK);                                      // stripe
+  b.rect(1, 10, 23, 12, tint);                                      // stripe
   b.rect(17, 6, 22, 10, [150, 204, 232]); b.pset(17, 6, [236, 248, 252]); b.pset(18, 6, [236, 248, 252]);   // windscreen
   b.rect(4, 6, 13, 10, [70, 62, 88]); b.rect(5, 7, 12, 9, [112, 104, 134]);                                   // serving hatch
-  for (let k = 0; k < 11; k++) b.rect(3 + k, 4, 4 + k, 6, k % 4 < 2 ? PINK : CREAM);                           // awning
+  for (let k = 0; k < 11; k++) b.rect(3 + k, 4, 4 + k, 6, k % 4 < 2 ? tint : CREAM);                           // awning
   b.rect(22, 11, 24, 12, [252, 226, 120]);                           // headlight
   for (const wx of [6, 18]) { for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (dx * dx + dy * dy <= 5) b.pset(wx + dx, 14 + dy, INK); b.pset(wx, 14, [170, 170, 186]); }
-  return withCone(P.outline(b, INK), 10, 6);
+  return withCone(P.outline(b, INK), 10, 6, tint);
 }
-function truckFront(back) {
+function truckFront(back, tint) {
   const b = new P.Buf(16, 17), body = CREAM;
-  b.rect(1, 4, 15, 14, body); b.rect(1, 11, 15, 13, PINK);
+  b.rect(1, 4, 15, 14, body); b.rect(1, 11, 15, 13, tint);
   if (!back) { b.rect(3, 5, 13, 10, [150, 204, 232]); b.rect(3, 5, 6, 6, [236, 248, 252]); b.rect(2, 13, 4, 14, [252, 226, 120]); b.rect(12, 13, 14, 14, [252, 226, 120]); b.rect(6, 13, 10, 14, [150, 150, 170]); }
   else { b.rect(4, 5, 12, 11, [236, 228, 212]); b.rect(8, 5, 9, 11, [200, 190, 176]); b.rect(2, 13, 4, 14, [206, 66, 78]); b.rect(12, 13, 14, 14, [206, 66, 78]); }
   b.rect(1, 14, 4, 16, INK); b.rect(12, 14, 15, 16, INK);
-  for (let k = 0; k < 14; k++) b.rect(1 + k, 3, 2 + k, 4, k % 4 < 2 ? PINK : CREAM);
-  return withCone(P.outline(b, INK), 9, 5);
+  for (let k = 0; k < 14; k++) b.rect(1 + k, 3, 2 + k, 4, k % 4 < 2 ? tint : CREAM);
+  return withCone(P.outline(b, INK), 9, 5, tint);
 }
 // Small cars for game-day traffic, and a striped barrier for road works.
 function carSide(colour) {
@@ -330,12 +339,13 @@ function barrier() {
   b.rect(1, 5, 3, 9, [120, 124, 146]); b.rect(11, 5, 13, 9, [120, 124, 146]); b.rect(6, 0, 8, 1, [252, 226, 120]);
   return P.outline(b, INK);
 }
-const TRUCK = { right: truckSide(), down: truckFront(false), up: truckFront(true) };
+const TRUCK = { right: truckSide(PINK), down: truckFront(false, PINK), up: truckFront(true, PINK) };
+const RIVAL = { right: truckSide(BLUE), down: truckFront(false, BLUE), up: truckFront(true, BLUE) };
 
 // ---------------------------------------------------------------- write the game files
 // All sprites go on one sheet, one per 32x32 cell, each standing on the bottom middle of its cell.
 const CAR_COLOURS = [[206, 66, 78], [72, 100, 200], [246, 204, 84]];
-const sprites = { truck_right: TRUCK.right, truck_down: TRUCK.down, truck_up: TRUCK.up, barrier: barrier() };
+const sprites = { truck_right: TRUCK.right, truck_down: TRUCK.down, truck_up: TRUCK.up, rival_right: RIVAL.right, rival_down: RIVAL.down, rival_up: RIVAL.up, barrier: barrier() };
 CAR_COLOURS.forEach((col, i) => { sprites[`car_side_${i}`] = carSide(col); sprites[`car_front_${i}`] = carFront(col); });
 const CELL = 32, names = Object.keys(sprites);
 const cells = names.map((name) => { const c = new P.Buf(CELL, CELL), s = sprites[name]; c.sprite(s, Math.floor((CELL - s.w) / 2), CELL - s.h); return c; });
@@ -348,7 +358,7 @@ fs.writeFileSync("assets/art.json", JSON.stringify({
   sprite_cell: CELL, sprite_cols: 5, sprites: names,
   place_colour: Object.fromEntries(Object.keys(where).map((ch) => [PLACE[ch], SPOT_COLOUR[ch]])),
   minimap: { "=": [100, 104, 124], "-": [226, 222, 214], ".": [150, 204, 120], T: [86, 150, 96], "~": [112, 178, 226] },
-  ui: { ink: INK, pink: PINK, mint: MINT, cream: CREAM, panel: [52, 44, 78], box: [72, 62, 104], dim: [170, 160, 196], yellow: YELLOW, red: [236, 96, 96], orange: [244, 150, 60] },
+  ui: { ink: INK, pink: PINK, blue: [120, 170, 250], mint: MINT, cream: CREAM, panel: [52, 44, 78], box: [72, 62, 104], dim: [170, 160, 196], yellow: YELLOW, red: [236, 96, 96], orange: [244, 150, 60] },
 }, null, 1));
 
 // ---------------------------------------------------------------- preview sheets (for looking at, not for the game)

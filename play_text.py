@@ -44,7 +44,7 @@ def main():
         print(f"\n  {'spot':<18}{'happening there today':<24}{'drive':>7}{'would sell if the forecast is right':>40}")
         for i, spot in enumerate(SPOT_NAMES, 1):
             _, reason = crowd(spot, today)
-            guess = expected_demand(spot, today, forecast[0])
+            guess = week.expected(spot, forecast[0])
             print(f"  {i}. {spot:<15}{reason:<24}{'$' + format(week.drive_cost(spot), '.0f'):>7}{guess:>30.0f} scoops")
 
         spot = SPOT_NAMES[ask_number("\nWhich spot (1-5)? ", 1, 5) - 1]

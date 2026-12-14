@@ -7,7 +7,8 @@ Durham Freeway and I-40 running east-west) and nothing more.
 
 Map key:  = highway   - street   . neighbourhood   T woods   ~ water
           U Duke campus   D Downtown   B The ballpark   E Eno River
-          S Southpoint Mall   H Depot (where the truck starts each day)
+          S Southpoint Mall   H Depot (where your truck starts each day)
+          R Rival depot (where the rival truck starts)
 
 Every tile has a cost to drive through. Highways are cheap, neighbourhood
 streets are slow, woods are very slow, water is impassable. A* finds the
@@ -42,7 +43,7 @@ MAP = [
     "TT....=...............-.......-.....-.....TT",
     "TT....=..............B-.......-TTTT.-.....TT",
     "TT....=...............-.......-TTTT.-.....TT",
-    "TT....=...............-.......-TTTT.-.....TT",
+    "TT....=...............-R......-TTTT.-.....TT",
     "TT....=------------------------------.....TT",
     "T~~~~.=...............-.......-.....-.....TT",
     "~~~~~.=...TTTT........-.......-.....-.....TT",
@@ -61,10 +62,11 @@ assert all(len(row) == COLS for row in MAP), "every map row must be the same len
 TILE_COST = {"=": 1, "-": 2, ".": 4, "T": 9}
 SPOT_TILE_COST = 2
 PLACES = {"U": "Duke campus", "D": "Downtown", "B": "The ballpark", "E": "Eno River",
-          "S": "Southpoint Mall", "H": "Depot"}
+          "S": "Southpoint Mall", "H": "Depot", "R": "Rival depot"}
 
 WHERE = {PLACES[ch]: (r, c) for r, row in enumerate(MAP) for c, ch in enumerate(row) if ch in PLACES}
 DEPOT = WHERE["Depot"]
+RIVAL_DEPOT = WHERE["Rival depot"]
 
 ROAD_WORKS_PER_DAY = 5
 TRAFFIC_RADIUS = 2          # tiles around the ballpark that jam on game days

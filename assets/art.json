@@ -8,6 +8,9 @@
   "truck_right",
   "truck_down",
   "truck_up",
+  "rival_right",
+  "rival_down",
+  "rival_up",
   "barrier",
   "car_side_0",
   "car_front_0",
@@ -41,6 +44,11 @@
    206,
    66,
    78
+  ],
+  "Rival depot": [
+   72,
+   130,
+   220
   ],
   "Southpoint Mall": [
    160,
@@ -85,6 +93,11 @@
    244,
    132,
    160
+  ],
+  "blue": [
+   120,
+   170,
+   250
   ],
   "mint": [
    126,
